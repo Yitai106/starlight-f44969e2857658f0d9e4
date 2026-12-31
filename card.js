@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id);
 const data={"intro":"有些话想对你说","photos":[{"src":"frame-01.jpg","caption":"随手一拍都这么好看"},{"src":"frame-02.jpg","caption":"戴着头盔的你 可爱得有点犯规"},{"src":"frame-03.jpg","caption":"平凡的日子 因为有你 也变得格外浪漫"},{"src":"frame-04.jpg","caption":"以后还想陪你一起看更多live"},{"src":"frame-05.jpg","caption":"最喜欢你笑起来的样子 比阳光还暖"},{"src":"frame-06.jpg","caption":"愿你永远漂亮 自信 做闪闪发光的自己"},{"src":"frame-07.jpg","caption":"2027 愿我的花花岁岁平安 日日欢喜"}],"main":"portrait.jpg","title":"新年快乐 花花","wishes":["希望我们多一点快乐 少一点烦恼","其他的事那就按你说的吧"],"music":"music.mp3"};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mobile=/Android|iPhone|iPad|MicroMessenger/i.test(navigator.userAgent)||matchMedia('(pointer: coarse)').matches;
 const film=$('film'),opening=$('opening'),ending=$('ending'),land=$('land'),start=$('start'),replay=$('replay');
 const portrait=$('portrait'),wishes=$('wishes'),intro=$('intro'),sky=$('sky'),ctx=sky.getContext('2d');
 const clamp=x=>Math.max(0,Math.min(x,1));
@@ -38,7 +39,7 @@ function fit(){
 function resize(){
   width=innerWidth;height=innerHeight;
   document.documentElement.style.setProperty('--m',height*.01+'px');
-  const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(2500000/(width*height)));
+  const dpr=Math.min(devicePixelRatio||1,mobile?1:2,Math.sqrt(2500000/(width*height)));
   sky.width=width*dpr;sky.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
   stars=Array.from({length:Math.min(220,Math.round(width*height/7100)+38)},(_,i)=>[
     Math.random()*width,Math.random()*height*.675,Math.random()*6.28,Math.random()*.9+.42,
@@ -111,7 +112,7 @@ const bursts=[
   [5.24,.24,.19,.19,0],[6.54,.875,.24,.138,1],[7.32,.11,.26,.157,0],
   [8.25,.79,.20,.175,0],[8.88,.26,.205,.15,1]
 ].map(([when,x,y,size,palette])=>{
-  const n=Math.ceil(size*645);
+  const n=Math.ceil(size*(mobile?255:645));
   const sparks=Array.from({length:n},(_,i)=>{
     const a=Math.PI*2*(i+Math.random()*.7)/n;
     const v=(i%3===0?.18+Math.random()*.55:i%3===1?.72+Math.random()*.22:.99)*(.83+Math.random()*.25);
@@ -152,7 +153,7 @@ function fireworks(time){
       ctx.globalAlpha=alpha;
       ctx.fillStyle=c;
       ctx.fillRect(px-.68,py-.68,1.36,1.36);
-      if(!inner)glow(img,px,py,4.2);
+      if(!inner&&!mobile)glow(img,px,py,4.2);
       ctx.strokeStyle=inner?c:a;
       const trail=trails[Math.floor(phase/2.4)];
       let sx=px,sy=py;
@@ -190,6 +191,7 @@ function prepareLight(scene){
   const {frame,photo}=scene.dom;
   const tint=tints[scene.i%tints.length];
   frame.style.setProperty('--tint',tint);
+  if(mobile){return;}
   const canvas=document.createElement('canvas');
   canvas.className='starlight layer';
   canvas.setAttribute('aria-hidden','true');
@@ -198,6 +200,7 @@ function prepareLight(scene){
 }
 function lightShot(s,age,p,dir){
   const {photo,caption,light:fx}=s.dom;
+  if(!fx)return;
   const {g,hue}=fx;
   if(!photo.naturalWidth)return;
   if(fx.w!==width||fx.h!==height){
@@ -304,39 +307,51 @@ const finalPhoto={src:data.main};
 function preload(i){
   const s=i===scenes.length?finalPhoto:scenes[i];
   if(!s||s.loading)return s&&s.loading;
-  const previous=i?preload(i-1):Promise.resolve();
-  s.loading=previous.then(()=>new Promise(resolve=>{
-    const img=new Image(),source=s.src;
-    let attempts=0,timer;
+  const original=s.src;
+  s.loading=new Promise(resolve=>{
+    let attempts=0,done=false;
     function load(){
-      img.onload=()=>{
+      if(done)return;
+      const img=new Image();
+      let settled=false;
+      const finish=(ok)=>{
+        if(settled||done)return;
+        settled=true;
         clearTimeout(timer);
-        s.asset=img;
-        s.src=img.getAttribute('src');
-        if(s===finalPhoto)portrait.src=s.src;
-        resolve();
+        img.onload=img.onerror=null;
+        if(ok&&img.naturalWidth){
+          done=true;s.asset=img;s.src=img.src;
+          if(s===finalPhoto)portrait.src=s.src;
+          resolve(true);
+        }else if(attempts<2){
+          setTimeout(load,250);
+        }else{
+          done=true;s.failed=true;resolve(false);
+        }
       };
-      img.onerror=retry;
-      timer=setTimeout(retry,15000);
-      img.src=source+(attempts?'?retry='+attempts:'');
-    }
-    function retry(){
-      clearTimeout(timer);
-      img.onload=img.onerror=null;
       attempts++;
-      timer=setTimeout(load,Math.min(4000,350*attempts));
+      img.onload=()=>finish(true);
+      img.onerror=()=>finish(false);
+      const timer=setTimeout(()=>finish(false),attempts===1?9000:8000);
+      img.src=original+(attempts>1?'?r='+Date.now():'');
     }
     load();
-  }));
+  });
   return s.loading;
 }
+const assetsReady=Promise.all([...scenes,finalPhoto].map((_,i)=>preload(i)));
 function prepare(scene){
   preload(scene.i+1);
   const frame=document.createElement('figure');
   frame.className='layer shot';
   frame.innerHTML='<img class="wash" alt=""><div class="layer veil"></div><img class="still" alt=""><div class="leak"></div><figcaption class="subtitle"></figcaption>';
   const [wash,,photo,leak,caption]=frame.children;
-  wash.src=photo.src=scene.src;
+  if(scene.asset){
+    wash.src=photo.src=scene.src;
+  }else{
+    wash.style.display=photo.style.display='none';
+  }
+  if(mobile){wash.style.filter='blur(12px) saturate(1.05)';wash.style.willChange='auto';photo.style.willChange='auto';}
   photo.alt='回忆 '+(scene.i+1);
   caption.textContent=scene.caption;
   film.append(frame);
@@ -348,10 +363,10 @@ function memories(t){
   for(const s of scenes){
     const a=t-s.at,duration=s.hold+blend;
     if(a< -2||a>duration){
-      if(s.dom){s.dom.frame.remove();s.dom=null}
+      if(s.dom){const fx=s.dom.light;if(fx){fx.g.canvas.width=1;fx.g.canvas.height=1;}s.dom.frame.remove();s.dom=null}
       continue;
     }
-    if(!s.asset)continue;
+    if(!s.asset&&!s.failed)continue;
     if(!s.dom)prepare(s);
     if(a<0)continue;
     const {frame,wash,photo,leak,caption}=s.dom;
@@ -363,7 +378,7 @@ function memories(t){
     if(reduced)continue;
     const scale=s.i%3===1?1-.072*p:.926+.074*p;
     photo.style.transform='translate3d('+dir*(p-.5)*2.3+'%,0,0) scale('+scale+')';
-    photo.style.filter=enter<1?'blur('+(1-enter)*5+'px)':'none';
+    photo.style.filter=!mobile&&enter<1?'blur('+(1-enter)*5+'px)':'none';
     wash.style.transform='translate3d('+(dir*(.5-p)*8)+'%,0,0) scale('+(1.1-.09*p)+')';
     leak.style.transform='translate3d('+(dir*(.5-p)*34)+'%,0,0)';
     leak.style.opacity=.14+.24*Math.sin(p*Math.PI)+exit*.4;
@@ -411,11 +426,7 @@ async function play(){
   if(audio.readyState)audio.currentTime=0;
   audio.play().catch(()=>{});
   start.disabled=true;
-  if(!scenes[0].asset){
-    $('startLabel').textContent='画面准备中';
-    await preload(0);
-    $('startLabel').textContent='开启新年祝福';
-  }
+
   started=clock;
   opening.classList.add('gone');
   replay.classList.remove('ready');
@@ -426,8 +437,14 @@ async function play(){
   film.style.display='block';
   memories(0);
 }
+start.disabled=true;
+$('startLabel').textContent='画面准备中…';
+assetsReady.then(()=>{
+  start.disabled=false;
+  $('startLabel').textContent='开启新年祝福';
+  if(!finalPhoto.asset)portrait.style.display='none';
+});
 start.onclick=replay.onclick=play;
-preload(0);
 document.addEventListener('visibilitychange',()=>{
   previous=0;
   if(audio.src&&!audio.ended){
@@ -440,20 +457,13 @@ function frame(now){
   if(previous)clock+=(now-previous)/1000;
   previous=now;
   let elapsed=started===null?-1:clock-started;
-  if(elapsed>=0&&elapsed<endTime){
-    const next=scenes.find(s=>!s.asset&&s.at<=elapsed);
-    if(next){started+=elapsed-next.at;elapsed=next.at}
-  }
-  if(elapsed>=endTime+blend+chapterDuration+6&&!finalPhoto.asset){
-    started+=elapsed-(endTime+blend+chapterDuration+6);elapsed=endTime+blend+chapterDuration+6;
-  }
   const afterPhotos=elapsed-endTime;
   const chapterTime=afterPhotos-blend;
   const finalTime=chapterTime-chapterDuration;
   const active=elapsed>=0&&finalTime<Math.max(12,5+lines.length*1.22);
-  if(clock-lastRender<1/(active?65:31))return;
+  if(clock-lastRender<1/(mobile?24:(active?65:31)))return;
   lastRender=clock;
-  if(elapsed<blend||afterPhotos>=0)night(reduced?0:clock);
+  if(mobile||elapsed<blend||afterPhotos>=0)night(reduced?0:clock);
   if(elapsed<0)return;
   if(elapsed>=blend&&!opening.hidden)opening.hidden=true;
   if(afterPhotos<=blend)memories(elapsed);
