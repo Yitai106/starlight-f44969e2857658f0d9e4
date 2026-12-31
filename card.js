@@ -1,7 +1,7 @@
 
 'use strict';
 const $=id=>document.getElementById(id);
-const data={"intro":"有些话想对你说","photos":[{"src":"frame-01.jpg","caption":"随手一拍都这么好看"},{"src":"frame-02.jpg","caption":"戴着头盔的你 可爱得有点犯规"},{"src":"frame-03.jpg","caption":"平凡的日子 因为有你 也变得格外浪漫"},{"src":"frame-04.jpg","caption":"以后还想陪你一起看更多live"},{"src":"frame-05.jpg","caption":"最喜欢你笑起来的样子 比阳光还暖"},{"src":"frame-06.jpg","caption":"愿你永远漂亮 自信 做闪闪发光的自己"},{"src":"frame-07.jpg","caption":"2027 愿我的花花岁岁平安 日日欢喜"}],"main":"portrait.jpg","title":"新年快乐 花花","wishes":["希望我们多一点快乐 少一点烦恼","其他的事那就按你说的吧"],"music":"music.mp3"};
+const data={"intro":"有些话想对你说","photos":[{"src":"frame-01.jpg","caption":"随手一拍都这么好看"},{"src":"frame-02.jpg","caption":"戴着头盔的你 可爱得有点犯规"},{"src":"frame-03.jpg","caption":"平凡的日子 因为有你 也变得格外浪漫"},{"src":"frame-04.jpg","caption":"以后还想陪你一起看更多live"},{"src":"frame-05.jpg","caption":"最喜欢你笑起来的样子 比阳光还暖"},{"src":"frame-06.jpg","caption":"愿你永远漂亮 自信 做闪闪发光的自己"},{"src":"frame-07.jpg","caption":"2027 愿我的花花岁岁平安 日日欢喜"}],"main":"portrait.jpg","title":"新年快乐 花花","wishes":["希望我们多一点快乐 少一点烦恼","其他的事那就按你说的吧"],"music":"music-lite.mp3"};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mobile=/Android|iPhone|iPad|MicroMessenger/i.test(navigator.userAgent)||matchMedia('(pointer: coarse)').matches;
 const film=$('film'),opening=$('opening'),ending=$('ending'),land=$('land'),start=$('start'),replay=$('replay');
@@ -10,7 +10,37 @@ const clamp=x=>Math.max(0,Math.min(x,1));
 function ease(x){x=clamp(x);return x*x*(3-2*x)}
 const audio=new Audio();
 audio.loop=true;
-audio.preload='none';
+audio.preload='auto';
+let audioBlob=null;
+const audioReady=new Promise(resolve=>{
+  let finished=false;
+  const finish=(src)=>{
+    if(finished)return;
+    finished=true;
+    clearTimeout(timer);
+    audio.src=src;
+    audio.load();
+    resolve();
+  };
+  const timer=setTimeout(()=>finish(data.music),16000);
+  if(typeof fetch!=='function'){finish(data.music);return;}
+  fetch(data.music,{credentials:'same-origin'}).then(r=>{
+    if(!r.ok)throw Error('audio');
+    return r.blob();
+  }).then(blob=>{
+    if(finished)return;
+    if(!blob.size)throw Error('empty audio');
+    audioBlob=URL.createObjectURL(blob);
+    finish(audioBlob);
+  }).catch(()=>finish(data.music));
+});
+let startedAudio=false;
+audio.addEventListener('error',()=>{
+  if(audioBlob&&audio.src===audioBlob){
+    audio.src=data.music;
+    if(startedAudio)audio.play().catch(()=>{});
+  }
+});
 intro.textContent=data.intro;
 document.title='刘花花';
 $('heading').setAttribute('aria-label','2027，'+data.intro);
@@ -424,6 +454,7 @@ function finale(t){
 async function play(){
   if(!audio.src)audio.src=data.music;
   if(audio.readyState)audio.currentTime=0;
+  startedAudio=true;
   audio.play().catch(()=>{});
   start.disabled=true;
 
@@ -439,7 +470,7 @@ async function play(){
 }
 start.disabled=true;
 $('startLabel').textContent='画面准备中…';
-assetsReady.then(()=>{
+Promise.all([assetsReady,audioReady]).then(()=>{
   start.disabled=false;
   $('startLabel').textContent='开启新年祝福';
   if(!finalPhoto.asset)portrait.style.display='none';
